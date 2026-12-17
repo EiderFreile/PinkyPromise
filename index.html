@@ -1887,7 +1887,38 @@ db.ref('appointments').on('value', snap => {
   if(document.getElementById('tab-agenda').classList.contains('active')) renderAgCalendar();
   renderClients(); // siempre actualizar para que la proxima cita este al dia
   updatePendingBadge();
+  cleanupInspiration(); // borra fotos de inspiración de citas cerradas, canceladas o antiguas
 });
+
+// ── LIMPIEZA DE FOTOS DE INSPIRACIÓN ──
+// Se borran de Storage cuando la cita se cierra, se rechaza/cancela o pasan 30 días de su fecha sin cerrarse
+const inspirationCleaning = new Set();
+async function deleteInspirationImages(id, a) {
+  const imgs = (a && a.inspirationImages) || [];
+  if(!imgs.length || inspirationCleaning.has(id)) return true;
+  inspirationCleaning.add(id);
+  let ok = true;
+  for(const im of imgs) {
+    if(!im || !im.path) continue;
+    try { await storage.ref(im.path).delete(); }
+    catch(e) {
+      // si la foto ya no existe, perfecto; cualquier otro fallo se reintenta la próxima vez
+      if(!(e && e.code === 'storage/object-not-found')) { ok = false; console.log('Foto no borrada:', e); }
+    }
+  }
+  if(ok) { try { await db.ref('appointments/'+id+'/inspirationImages').remove(); } catch(e) {} }
+  inspirationCleaning.delete(id);
+  return ok;
+}
+function cleanupInspiration() {
+  const lim = new Date(); lim.setDate(lim.getDate() - 30);
+  const limStr = lim.getFullYear()+'-'+String(lim.getMonth()+1).padStart(2,'0')+'-'+String(lim.getDate()).padStart(2,'0');
+  Object.entries(appointments).forEach(([id, a]) => {
+    if(!(a.inspirationImages && a.inspirationImages.length)) return;
+    const finished = ['closed','cancelled','cancelled_by_client'].includes(a.status);
+    if(finished || (a.date && a.date < limStr)) deleteInspirationImages(id, a);
+  });
+}
 db.ref('availability').on('value', snap => {
   if(snap.val()) availability = snap.val();
   loadAvailabilityUI();
@@ -2389,6 +2420,7 @@ function updateApptStatus(id, status) {
 
 function deleteAppointment(id) {
   if(!confirm('Eliminar esta cita?')) return;
+  deleteInspirationImages(id, appointments[id]); // borra también sus fotos de inspiración
   db.ref('appointments/'+id).remove().then(() => {
     showToast('Cita eliminada');
     renderAgCalendar();
