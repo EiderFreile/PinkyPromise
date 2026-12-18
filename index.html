@@ -375,16 +375,16 @@ input[type="time"].form-input {
     <!-- NOVEDADES -->
     <div class="tab-page" id="tab-novedades">
       <div class="page-header">
-        <h1>Novedades</h1>
-        <p>Publica tendencias y novedades</p>
+        <h1>Galería</h1>
+        <p>Tus sets y tu inspiración</p>
       </div>
       <div style="padding:12px 16px 0;display:flex;justify-content:flex-end;">
         <button class="btn btn-gold btn-sm" onclick="openNovedadModalNew()">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-          Nueva novedad
+          Nueva foto
         </button>
       </div>
-      <div id="novedades-list" style="padding:8px 16px;display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px;"></div>
+      <div id="novedades-list" style="padding:8px 16px 24px;"></div>
     </div>
 
     <!-- ANALISIS -->
@@ -444,8 +444,8 @@ input[type="time"].form-input {
       Servicios<div class="nav-dot"></div>
     </button>
     <button class="nav-btn" onclick="switchTab('novedades',this)">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
-      Novedades<div class="nav-dot"></div>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+      Galería<div class="nav-dot"></div>
     </button>
     <button class="nav-btn" onclick="switchTab('analysis',this)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>
@@ -458,17 +458,29 @@ input[type="time"].form-input {
 <div class="modal-overlay" id="modal-novedad">
   <div class="modal">
     <div class="modal-title">
-      <span id="novedad-modal-title">Nueva Novedad</span>
+      <span id="novedad-modal-title">Nueva foto</span>
       <button class="modal-close" onclick="closeNovedadModal()">x</button>
     </div>
     <input type="hidden" id="novedad-edit-id">
     <div class="form-group">
-      <label class="form-label">Titulo</label>
-      <input class="form-input" id="nov-title" placeholder="Ej: Nueva tendencia verano 2026">
+      <label class="form-label">Sección</label>
+      <div style="display:flex;gap:8px;">
+        <button type="button" id="nov-sec-sets" class="btn btn-gold btn-sm" style="flex:1;justify-content:center;" onclick="setNovSection('sets')">Mis sets 💖</button>
+        <button type="button" id="nov-sec-inspiracion" class="btn btn-outline btn-sm" style="flex:1;justify-content:center;" onclick="setNovSection('inspiracion')">Inspírate ✨</button>
+      </div>
     </div>
     <div class="form-group">
-      <label class="form-label">Texto</label>
-      <textarea class="form-input" id="nov-text" placeholder="Describe la novedad..." style="min-height:90px;"></textarea>
+      <label class="form-label">Precio (€) — se muestra como «desde»</label>
+      <input class="form-input" id="nov-price" type="number" step="0.5" min="0" placeholder="Ej: 35">
+    </div>
+    <div class="form-group">
+      <label class="form-label">Duración (minutos)</label>
+      <input class="form-input" id="nov-time" type="number" step="5" min="0" placeholder="Ej: 90" oninput="updateNovTimePreview()">
+      <div id="nov-time-preview" style="font-size:0.72rem;color:var(--gold-dim);margin-top:4px;"></div>
+    </div>
+    <div class="form-group" id="nov-client-wrap">
+      <label class="form-label">¿A qué clienta se lo hiciste? (opcional, solo lo ves tú)</label>
+      <select class="form-input" id="nov-client"><option value="">— Ninguna —</option></select>
     </div>
     <div class="form-group">
       <label class="form-label">Imagen</label>
@@ -478,7 +490,7 @@ input[type="time"].form-input {
       </div>
       <div id="nov-img-upload" style="border:2px dashed var(--cream-dark);border-radius:10px;padding:20px;text-align:center;cursor:pointer;" onclick="document.getElementById('nov-img-input').click()">
         <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="var(--gold-dim)" stroke-width="1.5" style="margin-bottom:8px;"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-        <div style="font-size:0.82rem;color:var(--text-light);">Pulsa para subir una foto</div>
+        <div style="font-size:0.82rem;color:var(--text-light);">Pulsa para subir la foto del set</div>
         <div style="font-size:0.72rem;color:var(--gold-dim);margin-top:4px;">JPG, PNG — Max 10MB</div>
       </div>
       <input type="file" id="nov-img-input" accept="image/*" style="display:none;" onchange="onNovedadImgSelected(this)">
@@ -745,6 +757,24 @@ function normPhone(p){
   if(d.startsWith('0034')) d=d.slice(4);
   else if(d.length===11 && d.startsWith('34')) d=d.slice(2);
   return d;
+}
+// 35 → "35 €" · 35.5 → "35,50 €"
+function fmtEur(n){
+  n=parseFloat(n);
+  if(isNaN(n)) return '';
+  return (Number.isInteger(n)?String(n):n.toFixed(2).replace('.',','))+' €';
+}
+// Set de la galería que la clienta ha elegido al reservar
+function setPickedHTML(a){
+  if(!a||!a.setId) return '';
+  const chips=[];
+  if(a.setPrice) chips.push('desde '+fmtEur(a.setPrice));
+  if(a.setTime) chips.push(formatTime(a.setTime));
+  return '<div style="display:flex;align-items:center;gap:10px;margin-top:8px;background:var(--cream);border-radius:10px;padding:8px;">'
+    +(a.setImageURL?'<a href="'+a.setImageURL+'" target="_blank" rel="noopener"><img src="'+a.setImageURL+'" alt="Set elegido" style="width:48px;height:60px;object-fit:cover;border-radius:8px;display:block;"></a>':'')
+    +'<div><div style="font-size:0.66rem;font-weight:700;color:var(--gold-dim);letter-spacing:1px;text-transform:uppercase;">Set elegido · '+(a.setSection==='inspiracion'?'Inspírate':'Mis sets')+'</div>'
+    +(chips.length?'<div style="font-size:0.8rem;color:var(--text);margin-top:2px;">'+chips.join(' · ')+'</div>':'')
+    +'</div></div>';
 }
 // Fotos de inspiración que envía la clienta (miniaturas; al tocar se abre la foto grande)
 function inspirationHTML(a){
@@ -2066,6 +2096,7 @@ function renderDayDetail(dateStr) {
           <div style="font-weight:600;font-size:0.85rem;color:var(--text);margin-top:2px;">${client?client.name+' '+(client.surname||''):'Clienta desconocida'}${a.isNewClient?' <span style="background:rgba(201,168,76,0.15);color:var(--gold-dim);font-size:0.62rem;font-weight:700;padding:2px 8px;border-radius:10px;letter-spacing:1px;vertical-align:middle;">NUEVA</span>':''}</div>
           ${a.services?`<div style="font-size:0.75rem;color:var(--text-light);margin-top:2px;">${a.services}</div>`:''}
           ${a.notes?`<div style="font-size:0.75rem;color:var(--text-light);margin-top:2px;font-style:italic;">${a.notes}</div>`:''}
+          ${setPickedHTML(a)}
           ${inspirationHTML(a)}
         </div>
         <span style="font-size:0.68rem;font-weight:700;padding:3px 8px;border-radius:12px;background:${statusColor}20;color:${statusColor};">${statusLabel}</span>
@@ -2337,7 +2368,7 @@ function saveAppointment() {
     createdAt: original ? (original.createdAt||new Date().toISOString()) : new Date().toISOString()
   };
   if(original) {
-    ['inspirationImages','clientEmail','estimatedPrice'].forEach(k => { if(original[k] !== undefined) appt[k] = original[k]; });
+    ['inspirationImages','clientEmail','estimatedPrice','setId','setImageURL','setSection','setPrice','setTime'].forEach(k => { if(original[k] !== undefined) appt[k] = original[k]; });
   }
 
   if(isProposal && editId && original) {
@@ -2583,6 +2614,7 @@ function renderPendingList() {
       <div style="font-size:0.82rem;color:var(--text-light);margin-top:4px;">${dateLabel} &middot; ${a.time}h &middot; ${a.duration} min</div>
       ${a.services?`<div style="font-size:0.78rem;color:var(--gold-dim);margin-top:3px;">${a.services}</div>`:''}
       ${a.notes?`<div style="font-size:0.75rem;color:var(--text-light);margin-top:3px;font-style:italic;">"${a.notes}"</div>`:''}
+      ${setPickedHTML(a)}
       ${inspirationHTML(a)}
       <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">
         ${a.status==='pending'?`
@@ -2684,40 +2716,91 @@ db.ref('novedades').on('value', snap => {
   novedades = snap.val() || {};
   if(document.getElementById('tab-novedades').classList.contains('active')) renderNovedades();
 });
+// al cargar las clientas, refrescar la galería (para ver a quién se le hizo cada set)
+db.ref('clients').on('value', () => { if(document.getElementById('tab-novedades').classList.contains('active')) renderNovedades(); });
 
 function renderNovedades() {
   const el = document.getElementById('novedades-list');
-  const list = Object.entries(novedades).sort((a,b) => b[1].createdAt.localeCompare(a[1].createdAt));
-  if(!list.length) {
-    el.innerHTML = '<div class="empty-state"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><h3>Sin novedades</h3><p>Publica tu primera novedad</p></div>';
+  const all = Object.entries(novedades).sort((a,b) => (b[1].createdAt||'').localeCompare(a[1].createdAt||''));
+  if(!all.length) {
+    el.innerHTML = '<div class="empty-state"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg><h3>Galería vacía</h3><p>Sube tu primer set con «Nueva foto»</p></div>';
     return;
   }
-  el.innerHTML = list.map(([id, n]) => `
-    <div style="background:var(--white);border-radius:var(--radius);overflow:hidden;box-shadow:var(--shadow);border:1px solid rgba(201,168,76,0.1);display:flex;flex-direction:column;">
-      ${n.imageURL ? `<div style="width:100%;aspect-ratio:4/5;background-image:url(${n.imageURL});background-size:cover;background-position:center;background-repeat:no-repeat;"></div>` : ''}
-      <div style="padding:14px 16px;flex:1;display:flex;flex-direction:column;">
-        <div style="font-family:'Cormorant Garamond',serif;font-size:1.2rem;color:var(--dark);font-weight:600;margin-bottom:6px;">${n.title}</div>
-        <div style="font-size:0.83rem;color:var(--text-light);line-height:1.6;margin-bottom:10px;flex:1;">${n.text}</div>
-        <div style="font-size:0.7rem;color:var(--gold-dim);margin-bottom:10px;">${new Date(n.createdAt).toLocaleDateString('es-ES',{day:'numeric',month:'long',year:'numeric'})}</div>
-        <div style="display:flex;gap:8px;">
-          <button class="btn btn-outline btn-sm" onclick="editNovedad('${id}')">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-            Editar
-          </button>
-          <button class="btn btn-danger btn-sm" onclick="deleteNovedad('${id}','${n.imagePath||''}')">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a1 1 0 011-1h4a1 1 0 011 1v2"/></svg>
-            Eliminar
-          </button>
+  const card = ([id, n]) => {
+    const chips = [];
+    if(n.price) chips.push('desde '+fmtEur(n.price));
+    if(n.time) chips.push(formatTime(n.time));
+    const cl = n.clientId ? clients[n.clientId] : null;
+    const clName = cl ? (cl.name+' '+(cl.surname||'')).trim() : '';
+    return `<div style="background:var(--white);border-radius:12px;overflow:hidden;box-shadow:var(--shadow);border:1px solid rgba(201,168,76,0.1);display:flex;flex-direction:column;">
+      <div style="position:relative;width:100%;aspect-ratio:4/5;background:var(--cream);">
+        ${n.imageURL ? `<img src="${n.imageURL}" alt="" style="width:100%;height:100%;object-fit:cover;display:block;">` : ''}
+        ${chips.length ? `<span style="position:absolute;left:6px;bottom:6px;background:rgba(13,8,8,0.75);color:#fff;font-size:0.68rem;font-weight:600;padding:3px 8px;border-radius:10px;">${chips.join(' · ')}</span>` : ''}
+      </div>
+      <div style="padding:8px 8px 10px;">
+        ${clName ? `<div style="font-size:0.72rem;color:var(--gold-dim);font-weight:600;margin-bottom:6px;">💖 ${clName}</div>` : ''}
+        <div style="display:flex;gap:6px;">
+          <button class="btn btn-outline btn-sm" style="flex:1;justify-content:center;padding:6px;" onclick="editNovedad('${id}')">Editar</button>
+          <button class="btn btn-danger btn-sm" style="flex:1;justify-content:center;padding:6px;" onclick="deleteNovedad('${id}','${n.imagePath||''}')">Borrar</button>
         </div>
       </div>
-    </div>`).join('');
+    </div>`;
+  };
+  const block = (title, list, empty) => `
+    <div style="font-family:'Cormorant Garamond',serif;font-size:1.3rem;font-style:italic;color:var(--text);margin:14px 0 10px;">${title} <span style="font-family:'Jost',sans-serif;font-size:0.72rem;font-style:normal;color:var(--text-light);">(${list.length})</span></div>
+    ${list.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px;">${list.map(card).join('')}</div>` : `<p style="font-size:0.82rem;color:var(--text-light);">${empty}</p>`}`;
+  const sets = all.filter(([,n]) => n.section !== 'inspiracion');
+  const insp = all.filter(([,n]) => n.section === 'inspiracion');
+  el.innerHTML = block('Mis sets 💖', sets, 'Aún no hay sets. Sube uno con «Nueva foto».')
+               + block('Inspírate ✨', insp, 'Aún no hay ideas. Sube una con «Nueva foto».');
+}
+
+let novSection = 'sets';
+function setNovSection(sec) {
+  novSection = sec;
+  const a = document.getElementById('nov-sec-sets'), b = document.getElementById('nov-sec-inspiracion');
+  a.className = 'btn btn-sm ' + (sec==='sets' ? 'btn-gold' : 'btn-outline');
+  b.className = 'btn btn-sm ' + (sec==='inspiracion' ? 'btn-gold' : 'btn-outline');
+  document.getElementById('nov-client-wrap').style.display = sec==='sets' ? 'block' : 'none';
+}
+function updateNovTimePreview() {
+  const m = parseInt(document.getElementById('nov-time').value);
+  document.getElementById('nov-time-preview').textContent = m > 0 ? '= ' + formatTime(m) : '';
+}
+function populateNovClientSelect(selected) {
+  const sel = document.getElementById('nov-client');
+  const opts = Object.entries(clients)
+    .sort((a,b) => (a[1].name+' '+(a[1].surname||'')).localeCompare(b[1].name+' '+(b[1].surname||''), 'es'))
+    .map(([id,c]) => `<option value="${id}">${(c.name+' '+(c.surname||'')).trim()}</option>`).join('');
+  sel.innerHTML = '<option value="">— Ninguna —</option>' + opts;
+  sel.value = selected || '';
+}
+// Reduce la foto (lado largo 1400 px, JPEG) para que la galería cargue rápido
+function compressImage(file, maxSide, quality) {
+  maxSide = maxSide || 1400; quality = quality || 0.85;
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, maxSide / Math.max(img.width, img.height));
+      const w = Math.round(img.width * k), h = Math.round(img.height * k);
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      c.getContext('2d').drawImage(img, 0, 0, w, h);
+      c.toBlob(b => { URL.revokeObjectURL(url); b ? resolve(b) : reject(new Error('blob')); }, 'image/jpeg', quality);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('img')); };
+    img.src = url;
+  });
 }
 
 function openNovedadModalNew() {
-  document.getElementById('novedad-modal-title').textContent = 'Nueva Novedad';
+  document.getElementById('novedad-modal-title').textContent = 'Nueva foto';
   document.getElementById('novedad-edit-id').value = '';
-  document.getElementById('nov-title').value = '';
-  document.getElementById('nov-text').value = '';
+  document.getElementById('nov-price').value = '';
+  document.getElementById('nov-time').value = '';
+  updateNovTimePreview();
+  populateNovClientSelect('');
+  setNovSection('sets');
   document.getElementById('nov-save-btn').textContent = 'Publicar';
   clearNovedadImg();
   openModal('modal-novedad');
@@ -2752,67 +2835,79 @@ function clearNovedadImg() {
 }
 
 async function saveNovedad() {
-  const title = document.getElementById('nov-title').value.trim();
-  const text  = document.getElementById('nov-text').value.trim();
-  if(!title || !text) { showToast('Completa titulo y texto'); return; }
-
   const editId = document.getElementById('novedad-edit-id').value;
+  const hasImage = !!(novedadImgFile || novedadImgURL || (editId && novedades[editId] && novedades[editId].imageURL));
+  if(!hasImage) { showToast('Sube la foto del set'); return; }
   const btn = document.getElementById('nov-save-btn');
   btn.disabled = true;
   btn.textContent = 'Guardando...';
 
+  const priceNum = parseFloat(String(document.getElementById('nov-price').value).replace(',', '.'));
+  const price = !isNaN(priceNum) && priceNum >= 0 ? priceNum : null;
+  const timeNum = parseInt(document.getElementById('nov-time').value);
+  const time = timeNum > 0 ? timeNum : null;
+  const clientId = novSection === 'sets' ? (document.getElementById('nov-client').value || null) : null;
+
   let imageURL = novedadImgURL || (editId ? novedades[editId]?.imageURL || '' : '');
   let imagePath = editId ? novedades[editId]?.imagePath || '' : '';
 
-  // Subir imagen si hay una nueva
-  if(novedadImgFile) {
-    document.getElementById('nov-upload-progress').style.display = 'block';
-    const ext = novedadImgFile.name.split('.').pop();
-    const path = 'novedades/' + Date.now() + '.' + ext;
-    const ref = storage.ref(path);
-    const task = ref.put(novedadImgFile);
-    await new Promise((resolve, reject) => {
-      task.on('state_changed',
-        snap => {
-          const pct = Math.round(snap.bytesTransferred / snap.totalBytes * 100);
-          document.getElementById('nov-progress-bar').style.width = pct + '%';
-        },
-        reject,
-        async () => {
-          imageURL = await task.snapshot.ref.getDownloadURL();
-          imagePath = path;
-          // Borrar imagen anterior si existe
-          if(editId && novedades[editId]?.imagePath) {
-            try { await storage.ref(novedades[editId].imagePath).delete(); } catch(e) {}
+  try {
+    // Subir imagen si hay una nueva
+    if(novedadImgFile) {
+      document.getElementById('nov-upload-progress').style.display = 'block';
+      document.getElementById('nov-progress-bar').style.width = '30%';
+      const blob = await compressImage(novedadImgFile);
+      const path = 'novedades/' + Date.now() + '.jpg';
+      const ref = storage.ref(path);
+      const task = ref.put(blob, { contentType: 'image/jpeg' });
+      await new Promise((resolve, reject) => {
+        task.on('state_changed',
+          snap => {
+            const pct = Math.round(snap.bytesTransferred / snap.totalBytes * 100);
+            document.getElementById('nov-progress-bar').style.width = pct + '%';
+          },
+          reject,
+          async () => {
+            imageURL = await task.snapshot.ref.getDownloadURL();
+            const oldPath = editId ? novedades[editId]?.imagePath : '';
+            imagePath = path;
+            // Borrar imagen anterior si existe
+            if(oldPath) { try { await storage.ref(oldPath).delete(); } catch(e) {} }
+            resolve();
           }
-          resolve();
-        }
-      );
-    });
+        );
+      });
+      document.getElementById('nov-upload-progress').style.display = 'none';
+    }
+
+    const data = {
+      section: novSection,
+      imageURL, imagePath, price, time, clientId,
+      createdAt: editId && novedades[editId] ? (novedades[editId].createdAt || new Date().toISOString()) : new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+    const ref = editId ? db.ref('novedades/'+editId) : db.ref('novedades').push();
+    await ref.set(data);
+    closeNovedadModal();
+    showToast(editId ? 'Foto actualizada' : 'Foto publicada');
+  } catch(e) {
+    console.log('Error al guardar la foto:', e);
     document.getElementById('nov-upload-progress').style.display = 'none';
+    showToast('No se pudo guardar. Inténtalo de nuevo');
   }
-
-  const data = {
-    title, text, imageURL, imagePath,
-    createdAt: editId ? novedades[editId].createdAt : new Date().toISOString(),
-    updatedAt: new Date().toISOString()
-  };
-
-  const ref = editId ? db.ref('novedades/'+editId) : db.ref('novedades').push();
-  await ref.set(data);
-
   btn.disabled = false;
   btn.textContent = editId ? 'Guardar cambios' : 'Publicar';
-  closeNovedadModal();
-  showToast(editId ? 'Novedad actualizada' : 'Novedad publicada');
 }
 
 function editNovedad(id) {
   const n = novedades[id];
-  document.getElementById('novedad-modal-title').textContent = 'Editar Novedad';
+  document.getElementById('novedad-modal-title').textContent = 'Editar foto';
   document.getElementById('novedad-edit-id').value = id;
-  document.getElementById('nov-title').value = n.title;
-  document.getElementById('nov-text').value = n.text;
+  document.getElementById('nov-price').value = n.price || '';
+  document.getElementById('nov-time').value = n.time || '';
+  updateNovTimePreview();
+  populateNovClientSelect(n.clientId || '');
+  setNovSection(n.section === 'inspiracion' ? 'inspiracion' : 'sets');
   document.getElementById('nov-save-btn').textContent = 'Guardar cambios';
   novedadImgFile = null;
   novedadImgURL = n.imageURL || null;
@@ -2827,12 +2922,12 @@ function editNovedad(id) {
 }
 
 async function deleteNovedad(id, imagePath) {
-  if(!confirm('Eliminar esta novedad? Se borrara tambien la imagen.')) return;
+  if(!confirm('¿Eliminar esta foto de la galería? Se borrará también la imagen.')) return;
   if(imagePath) {
     try { await storage.ref(imagePath).delete(); } catch(e) {}
   }
   await db.ref('novedades/'+id).remove();
-  showToast('Novedad eliminada');
+  showToast('Foto eliminada');
 }
 
 // Abrir modal desde boton
