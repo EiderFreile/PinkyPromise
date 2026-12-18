@@ -2719,6 +2719,11 @@ db.ref('novedades').on('value', snap => {
 // al cargar las clientas, refrescar la galería (para ver a quién se le hizo cada set)
 db.ref('clients').on('value', () => { if(document.getElementById('tab-novedades').classList.contains('active')) renderNovedades(); });
 
+let novTab = 'sets';
+let novLimit = { sets: 12, inspiracion: 12 };
+function elegirPestanaGaleria(sec) { novTab = sec; renderNovedades(); }
+function galeriaVerMasGestion(sec) { novLimit[sec] += 12; renderNovedades(); }
+
 function renderNovedades() {
   const el = document.getElementById('novedades-list');
   const all = Object.entries(novedades).sort((a,b) => (b[1].createdAt||'').localeCompare(a[1].createdAt||''));
@@ -2734,7 +2739,7 @@ function renderNovedades() {
     const clName = cl ? (cl.name+' '+(cl.surname||'')).trim() : '';
     return `<div style="background:var(--white);border-radius:12px;overflow:hidden;box-shadow:var(--shadow);border:1px solid rgba(201,168,76,0.1);display:flex;flex-direction:column;">
       <div style="position:relative;width:100%;aspect-ratio:4/5;background:var(--cream);">
-        ${n.imageURL ? `<img src="${n.imageURL}" alt="" style="width:100%;height:100%;object-fit:cover;display:block;">` : ''}
+        ${n.imageURL ? `<img src="${n.imageURL}" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;">` : ''}
         ${chips.length ? `<span style="position:absolute;left:6px;bottom:6px;background:rgba(13,8,8,0.75);color:#fff;font-size:0.68rem;font-weight:600;padding:3px 8px;border-radius:10px;">${chips.join(' · ')}</span>` : ''}
       </div>
       <div style="padding:8px 8px 10px;">
@@ -2746,13 +2751,18 @@ function renderNovedades() {
       </div>
     </div>`;
   };
-  const block = (title, list, empty) => `
-    <div style="font-family:'Cormorant Garamond',serif;font-size:1.3rem;font-style:italic;color:var(--text);margin:14px 0 10px;">${title} <span style="font-family:'Jost',sans-serif;font-size:0.72rem;font-style:normal;color:var(--text-light);">(${list.length})</span></div>
-    ${list.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px;">${list.map(card).join('')}</div>` : `<p style="font-size:0.82rem;color:var(--text-light);">${empty}</p>`}`;
   const sets = all.filter(([,n]) => n.section !== 'inspiracion');
   const insp = all.filter(([,n]) => n.section === 'inspiracion');
-  el.innerHTML = block('Mis sets 💖', sets, 'Aún no hay sets. Sube uno con «Nueva foto».')
-               + block('Inspírate ✨', insp, 'Aún no hay ideas. Sube una con «Nueva foto».');
+  const list = novTab === 'inspiracion' ? insp : sets;
+  const shown = list.slice(0, novLimit[novTab]);
+  const tabs = `<div style="display:flex;gap:8px;margin:4px 0 14px;">
+    <button class="btn btn-sm ${novTab==='sets'?'btn-gold':'btn-outline'}" style="flex:1;justify-content:center;padding:10px 6px;" onclick="elegirPestanaGaleria('sets')">Mis sets 💖 (${sets.length})</button>
+    <button class="btn btn-sm ${novTab==='inspiracion'?'btn-gold':'btn-outline'}" style="flex:1;justify-content:center;padding:10px 6px;" onclick="elegirPestanaGaleria('inspiracion')">Inspírate ✨ (${insp.length})</button>
+  </div>`;
+  el.innerHTML = tabs + (shown.length
+    ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px;">${shown.map(card).join('')}</div>`
+    : `<p style="font-size:0.82rem;color:var(--text-light);">${novTab==='sets' ? 'Aún no hay sets. Sube uno con «Nueva foto».' : 'Aún no hay ideas. Sube una con «Nueva foto».'}</p>`)
+    + (list.length > shown.length ? `<button class="btn btn-outline btn-sm" style="margin:14px auto 0;display:flex;" onclick="galeriaVerMasGestion('${novTab}')">Ver más</button>` : '');
 }
 
 let novSection = 'sets';
