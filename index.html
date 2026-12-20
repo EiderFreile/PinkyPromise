@@ -817,7 +817,7 @@ function renderServices(){
     const hasSubs=s.subservices&&s.subservices.length>0;
     const subsHTML=hasSubs?s.subservices.map((ss,ssIdx)=>`
       <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;padding:8px 12px;background:var(--cream);border-radius:6px;margin-bottom:6px;border-left:3px solid var(--gold);">
-        <div style="font-weight:600;font-size:0.82rem;color:var(--text);">+ ${ss.name}</div>
+        <div style="font-weight:600;font-size:0.82rem;color:var(--text);">+ ${ss.name}${ss.description?`<div style="font-weight:400;font-size:0.72rem;color:var(--text-light);font-style:italic;">${escH(ss.description)}</div>`:''}</div>
         <div style="display:flex;gap:6px;align-items:center;">
           <span class="service-badge badge-cream">+${formatTime(ss.time)}</span>
           <span class="service-badge badge-gold">+${parseFloat(ss.price).toFixed(2)} EUR/uña</span>
@@ -874,6 +874,7 @@ function moveService(id, dir){
 }
 
 function openSubBag(){
+  resetBagForm();
   renderSubBag();
   openModal('modal-sub-bag');
 }
@@ -888,9 +889,11 @@ function renderSubBag(){
       <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 12px;background:var(--cream);border-radius:8px;margin-bottom:8px;">
         <div>
           <div style="font-weight:600;font-size:0.85rem;">${ss.name}</div>
+          ${ss.description?`<div style="font-size:0.74rem;color:var(--text-light);font-style:italic;margin-top:1px;">${escH(ss.description)}</div>`:''}
           <div style="font-size:0.75rem;color:var(--text-light);">+${formatTime(ss.time)} · +${parseFloat(ss.price).toFixed(2)} EUR/uña</div>
         </div>
         <div style="display:flex;gap:6px;">
+          <button class="btn btn-outline btn-sm btn-icon" onclick="editBagItem('${key}')" title="Editar">✏️</button>
           <button class="btn btn-gold btn-sm" onclick="addSubFromBag('${key}')">+ Añadir</button>
           <button class="btn btn-danger btn-sm btn-icon" onclick="deleteFromBag('${key}')">x</button>
         </div>
@@ -898,17 +901,62 @@ function renderSubBag(){
   });
 }
 
+function escH(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function resetBagForm(){
+  ['bag-edit-key','bag-ss-name','bag-ss-desc','bag-ss-time','bag-ss-price'].forEach(i=>document.getElementById(i).value='');
+  document.getElementById('bag-form-title').textContent='Nuevo subservicio';
+  document.getElementById('bag-save-btn').textContent='Guardar en bolsa';
+  document.getElementById('bag-cancel-btn').style.display='none';
+}
+function editBagItem(key){
+  db.ref('subBag/'+key).once('value').then(snap=>{
+    const ss=snap.val(); if(!ss) return;
+    document.getElementById('bag-edit-key').value=key;
+    document.getElementById('bag-ss-name').value=ss.name||'';
+    document.getElementById('bag-ss-desc').value=ss.description||'';
+    document.getElementById('bag-ss-time').value=ss.time;
+    document.getElementById('bag-ss-price').value=ss.price;
+    document.getElementById('bag-form-title').textContent='Editar subservicio';
+    document.getElementById('bag-save-btn').textContent='Guardar cambios';
+    document.getElementById('bag-cancel-btn').style.display='inline-flex';
+    document.getElementById('bag-ss-name').focus();
+  });
+}
 function saveSubToBag(){
   const name = document.getElementById('bag-ss-name').value.trim();
+  const description = document.getElementById('bag-ss-desc').value.trim();
   const time = document.getElementById('bag-ss-time').value;
   const price = document.getElementById('bag-ss-price').value;
-  if(!name||!time||!price){showToast('Completa todos los campos');return;}
-  db.ref('subBag').push({name, time:parseInt(time), price:parseFloat(price)}).then(()=>{
-    document.getElementById('bag-ss-name').value='';
-    document.getElementById('bag-ss-time').value='';
-    document.getElementById('bag-ss-price').value='';
-    renderSubBag();
-    showToast('Subservicio guardado en la bolsa!');
+  const editKey = document.getElementById('bag-edit-key').value;
+  if(!name||!time||!price){showToast('Completa nombre, tiempo y precio');return;}
+  const data={name, time:parseInt(time), price:parseFloat(price)};
+  if(description) data.description=description;
+  if(!editKey){
+    db.ref('subBag').push(data).then(()=>{
+      resetBagForm(); renderSubBag();
+      showToast('Subservicio guardado en la bolsa!');
+    });
+    return;
+  }
+  // Edición: guardar en la bolsa y preguntar si se actualiza en los servicios donde está puesto
+  db.ref('subBag/'+editKey).once('value').then(snap=>{
+    const old=snap.val()||{};
+    return db.ref('subBag/'+editKey).set(data).then(()=>old);
+  }).then(old=>{
+    const afectados=Object.entries(services||{}).filter(([,sv])=>(sv.subservices||[]).some(ss=>ss.name===old.name));
+    resetBagForm(); renderSubBag();
+    if(!afectados.length){ showToast('Subservicio actualizado en la bolsa'); return; }
+    const lista=afectados.map(([,sv])=>sv.name).join(', ');
+    if(!confirm('¿Actualizar también en los servicios donde está puesto?\n\n'+lista)){ showToast('Actualizado solo en la bolsa'); return; }
+    Promise.all(afectados.map(([id,sv])=>{
+      const subs=sv.subservices.map(ss=>{
+        if(ss.name!==old.name) return ss;
+        const n={...ss,name:data.name,time:data.time,price:data.price};
+        if(description) n.description=description; else delete n.description;
+        return n;
+      });
+      return db.ref('services/'+id+'/subservices').set(subs);
+    })).then(()=>showToast('Actualizado en la bolsa y en '+afectados.length+' servicio'+(afectados.length>1?'s':'')+' ✓'));
   });
 }
 
@@ -961,7 +1009,8 @@ function addSubSvcRow(data=null){
   const div=document.createElement('div');
   div.className='sub-service';div.id=id;
   div.innerHTML=`<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;"><span style="font-size:0.72rem;font-weight:700;color:var(--gold-dim);text-transform:uppercase;letter-spacing:1px;">Subservicio</span><button class="btn btn-danger btn-sm btn-icon" onclick="document.getElementById('${id}').remove()">x</button></div>
-    <div class="form-group"><input class="form-input ss-name" placeholder="Nombre ej: Francesa" value="${data?data.name:''}"></div>
+    <div class="form-group"><input class="form-input ss-name" placeholder="Nombre ej: Francesa" value="${data?escH(data.name):''}"></div>
+    <div class="form-group"><input class="form-input ss-desc" placeholder="Descripción (opcional)" value="${data&&data.description?escH(data.description):''}"></div>
     <div class="form-row">
       <div class="form-group"><label class="form-label">+Tiempo (min)</label><input class="form-input ss-time" type="number" placeholder="10" value="${data?data.time:''}"></div>
       <div class="form-group"><label class="form-label">+Precio por uña (EUR)</label><input class="form-input ss-price" type="number" step="0.5" placeholder="2" value="${data?data.price:''}"></div>
@@ -979,7 +1028,8 @@ function saveService(){
     const n=div.querySelector('.ss-name').value.trim();
     const t=div.querySelector('.ss-time').value;
     const p=div.querySelector('.ss-price').value;
-    if(n&&t&&p)subservices.push({name:n,time:parseInt(t),price:parseFloat(p)});
+    const dsc=(div.querySelector('.ss-desc')||{value:''}).value.trim();
+    if(n&&t&&p){const o={name:n,time:parseInt(t),price:parseFloat(p)};if(dsc)o.description=dsc;subservices.push(o);}
   });
   const data={name,description:document.getElementById('svc-desc').value.trim(),time:parseInt(time),price:parseFloat(price),subservices};
   const editId=document.getElementById('edit-service-id').value;
@@ -3001,13 +3051,16 @@ if('serviceWorker' in navigator){window.addEventListener('load',()=>{navigator.s
     <div class="modal-title"><span>📦 Bolsa de Subservicios</span><button class="modal-close" onclick="closeModal('modal-sub-bag')">x</button></div>
     <div style="font-size:0.75rem;color:var(--text-light);margin-bottom:12px;">Crea subservicios reutilizables y añádelos a cualquier servicio con un click.</div>
     <div style="background:var(--cream);border-radius:10px;padding:14px;margin-bottom:14px;">
-      <div style="font-size:0.75rem;font-weight:700;color:var(--gold-dim);text-transform:uppercase;letter-spacing:1px;margin-bottom:10px;">Nuevo subservicio</div>
+      <input type="hidden" id="bag-edit-key">
+      <div id="bag-form-title" style="font-size:0.75rem;font-weight:700;color:var(--gold-dim);text-transform:uppercase;letter-spacing:1px;margin-bottom:10px;">Nuevo subservicio</div>
       <div class="form-group"><input class="form-input" id="bag-ss-name" placeholder="Nombre ej: Francesa"></div>
+      <div class="form-group"><input class="form-input" id="bag-ss-desc" placeholder="Descripción (opcional)"></div>
       <div class="form-row">
         <div class="form-group"><label class="form-label">+Tiempo (min)</label><input class="form-input" type="number" id="bag-ss-time" placeholder="10"></div>
         <div class="form-group"><label class="form-label">+Precio/uña (EUR)</label><input class="form-input" type="number" step="0.5" id="bag-ss-price" placeholder="2"></div>
       </div>
-      <button class="btn btn-gold btn-sm" onclick="saveSubToBag()">Guardar en bolsa</button>
+      <button class="btn btn-gold btn-sm" id="bag-save-btn" onclick="saveSubToBag()">Guardar en bolsa</button>
+      <button class="btn btn-outline btn-sm" id="bag-cancel-btn" style="display:none;" onclick="resetBagForm()">Cancelar edición</button>
     </div>
     <div style="font-size:0.75rem;font-weight:700;color:var(--gold-dim);text-transform:uppercase;letter-spacing:1px;margin-bottom:10px;">Subservicios guardados</div>
     <div id="sub-bag-list"></div>
