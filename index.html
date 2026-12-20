@@ -587,6 +587,10 @@ input[type="time"].form-input {
     <div id="appt-conflict-warn" style="display:none;background:rgba(192,57,43,0.1);border-radius:8px;padding:10px 12px;font-size:0.8rem;color:var(--danger);margin-bottom:10px;border-left:3px solid var(--danger);">
       Atencion: esta hora se solapa con otra cita existente.
     </div>
+    <label id="appt-agreed-row" style="display:none;align-items:center;gap:10px;background:rgba(201,168,76,0.12);border-radius:10px;padding:12px;margin-bottom:12px;font-size:0.85rem;font-weight:600;cursor:pointer;">
+      <input type="checkbox" id="appt-agreed" onchange="agreedToggle()" style="width:20px;height:20px;flex-shrink:0;">
+      <span>✓ Ya lo hablé con la clienta</span>
+    </label>
     <div style="display:flex;gap:10px;justify-content:flex-end;">
       <button class="btn btn-outline" onclick="closeModal('modal-appointment')">Cancelar</button>
       <button class="btn btn-gold" id="appt-save-btn" onclick="saveAppointment()">Guardar cita</button>
@@ -765,6 +769,11 @@ function fmtEur(n){
   return (Number.isInteger(n)?String(n):n.toFixed(2).replace('.',','))+' €';
 }
 // Set de la galería que la clienta ha elegido al reservar
+function changeAgreedHTML(a){
+  if(!a||!a.changeAgreed||!a.originalDate) return '';
+  const f=d=>new Date(d+'T12:00:00').toLocaleDateString('es-ES',{day:'numeric',month:'short'});
+  return `<div style="display:inline-block;margin-top:4px;background:rgba(39,174,96,0.12);color:var(--success);font-size:0.68rem;font-weight:700;padding:3px 8px;border-radius:12px;">✏️ Modificada y acordada con la clienta · antes ${f(a.originalDate)} ${a.originalTime||''}h</div>`;
+}
 function setPickedHTML(a){
   if(!a||!a.setId) return '';
   const chips=[];
@@ -2096,7 +2105,9 @@ function renderDayDetail(dateStr) {
           <div style="font-weight:600;font-size:0.85rem;color:var(--text);margin-top:2px;">${client?client.name+' '+(client.surname||''):'Clienta desconocida'}${a.isNewClient?' <span style="background:rgba(201,168,76,0.15);color:var(--gold-dim);font-size:0.62rem;font-weight:700;padding:2px 8px;border-radius:10px;letter-spacing:1px;vertical-align:middle;">NUEVA</span>':''}</div>
           ${a.services?`<div style="font-size:0.75rem;color:var(--text-light);margin-top:2px;">${a.services}</div>`:''}
           ${a.notes?`<div style="font-size:0.75rem;color:var(--text-light);margin-top:2px;font-style:italic;">${a.notes}</div>`:''}
-          ${setPickedHTML(a)}
+          ${changeAgreedHTML(a)}
+          ${changeAgreedHTML(a)}
+      ${setPickedHTML(a)}
           ${inspirationHTML(a)}
         </div>
         <span style="font-size:0.68rem;font-weight:700;padding:3px 8px;border-radius:12px;background:${statusColor}20;color:${statusColor};">${statusLabel}</span>
@@ -2162,7 +2173,7 @@ function openNewAppointment() {
   if(totals) totals.style.display = 'none';
   document.getElementById('appt-duration').value = '';
   document.getElementById('appt-conflict-warn').style.display = 'none';
-  document.getElementById('appt-proposal-mode').value = '0';
+  document.getElementById('appt-proposal-mode').value = '0'; agreedRowHide();
   document.getElementById('appt-save-btn').textContent = 'Guardar cita';
   populateApptClientSelect();
   openModal('modal-appointment');
@@ -2369,9 +2380,30 @@ function saveAppointment() {
   };
   if(original) {
     ['inspirationImages','clientEmail','estimatedPrice','setId','setImageURL','setSection','setPrice','setTime'].forEach(k => { if(original[k] !== undefined) appt[k] = original[k]; });
+    if(original.changeAgreed) ['changeAgreed','originalDate','originalTime','originalDuration','originalServices'].forEach(k => { if(original[k] !== undefined) appt[k] = original[k]; });
   }
 
+  const agreed = isProposal && editId && original && document.getElementById('appt-agreed') && document.getElementById('appt-agreed').checked;
+  if(agreed) {
+    // Cambio ya hablado con la clienta: queda confirmada, sin esperar respuesta
+    appt.status = 'confirmed';
+    appt.changeAgreed = true;
+    appt.originalDate = original.date;
+    appt.originalTime = original.time;
+    appt.originalDuration = original.duration;
+    appt.originalServices = original.services||'';
+    db.ref('appointments/'+editId).set(appt).then(() => {
+      closeModal('modal-appointment');
+      document.getElementById('appt-proposal-mode').value = '0'; agreedRowHide();
+      document.getElementById('appt-save-btn').textContent = 'Guardar cita';
+      showToast('Cambio guardado y confirmado ✓');
+      renderAgCalendar();
+      renderPendingList();
+    });
+    return;
+  }
   if(isProposal && editId && original) {
+    delete appt.changeAgreed;
     // Modo propuesta: guardar datos originales y marcar como modified_pending
     appt.status = 'modified_pending';
     appt.originalDate = original.date;
@@ -2380,7 +2412,7 @@ function saveAppointment() {
     appt.originalServices = original.services;
     db.ref('appointments/'+editId).set(appt).then(() => {
       closeModal('modal-appointment');
-      document.getElementById('appt-proposal-mode').value = '0';
+      document.getElementById('appt-proposal-mode').value = '0'; agreedRowHide();
       document.getElementById('appt-save-btn').textContent = 'Guardar cita';
       showToast('Propuesta enviada a la clienta');
       renderAgCalendar();
@@ -2391,10 +2423,17 @@ function saveAppointment() {
 
   // Modo edicion normal
   appt.status = original ? (original.status||'confirmed') : 'confirmed';
+  if(original && original.status==='confirmed' && (original.date!==date || original.time!==time || parseInt(original.duration)!==parseInt(duration) || (original.services||'')!==appt.services)) {
+    appt.changeAgreed = true;
+    appt.originalDate = original.date;
+    appt.originalTime = original.time;
+    appt.originalDuration = original.duration;
+    appt.originalServices = original.services||'';
+  }
   const ref = editId ? db.ref('appointments/'+editId) : db.ref('appointments').push();
   ref.set(appt).then(() => {
     closeModal('modal-appointment');
-    document.getElementById('appt-proposal-mode').value = '0';
+    document.getElementById('appt-proposal-mode').value = '0'; agreedRowHide();
     document.getElementById('appt-save-btn').textContent = 'Guardar cita';
     showToast(editId ? 'Cita actualizada' : 'Cita añadida');
     renderAgCalendar();
@@ -2683,6 +2722,14 @@ function addNewClientFromAppt(apptId) {
   openModal('modal-add-client');
 }
 
+function agreedRowHide(){
+  const r=document.getElementById('appt-agreed-row'); if(r) r.style.display='none';
+  const c=document.getElementById('appt-agreed'); if(c) c.checked=false;
+}
+function agreedToggle(){
+  const on=document.getElementById('appt-agreed').checked;
+  document.getElementById('appt-save-btn').textContent = on ? 'Guardar cambio acordado' : 'Enviar propuesta a clienta';
+}
 function editAppointmentWithProposal(id) {
   const a = appointments[id];
   if(!a) return;
@@ -2703,6 +2750,8 @@ function editAppointmentWithProposal(id) {
     document.getElementById('appt-svc-select').value = '';
     document.getElementById('appt-subs-wrap').style.display = 'none';
     document.getElementById('appt-save-btn').textContent = 'Enviar propuesta a clienta';
+    document.getElementById('appt-agreed').checked = false;
+    document.getElementById('appt-agreed-row').style.display = 'flex';
   }, 50);
 }
 
