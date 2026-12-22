@@ -478,6 +478,11 @@ input[type="time"].form-input {
       <input class="form-input" id="nov-time" type="number" step="5" min="0" placeholder="Ej: 90" oninput="updateNovTimePreview()">
       <div id="nov-time-preview" style="font-size:0.72rem;color:var(--gold-dim);margin-top:4px;"></div>
     </div>
+    <div class="form-group">
+      <label class="form-label">¿Qué incluye este set? (opcional)</label>
+      <div id="nov-inc-list" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
+      <div style="font-size:0.7rem;color:var(--text-light);margin-top:6px;">Marca los servicios y extras. Las clientas podrán filtrar la galería por ellos.</div>
+    </div>
     <div class="form-group" id="nov-client-wrap">
       <label class="form-label">¿A qué clienta se lo hiciste? (opcional, solo lo ves tú)</label>
       <select class="form-input" id="nov-client"><option value="">— Ninguna —</option></select>
@@ -783,6 +788,7 @@ function setPickedHTML(a){
     +(a.setImageURL?'<a href="'+a.setImageURL+'" target="_blank" rel="noopener"><img src="'+a.setImageURL+'" alt="Set elegido" style="width:48px;height:60px;object-fit:cover;border-radius:8px;display:block;"></a>':'')
     +'<div><div style="font-size:0.66rem;font-weight:700;color:var(--gold-dim);letter-spacing:1px;text-transform:uppercase;">Set elegido · '+(a.setSection==='inspiracion'?'Inspírate':'Mis sets')+'</div>'
     +(chips.length?'<div style="font-size:0.8rem;color:var(--text);margin-top:2px;">'+chips.join(' · ')+'</div>':'')
+    +((a.setIncludes&&a.setIncludes.length)?'<div style="font-size:0.74rem;color:var(--text-light);margin-top:2px;">Incluye: '+a.setIncludes.map(escH).join(' · ')+'</div>':'')
     +'</div></div>';
 }
 // Fotos de inspiración que envía la clienta (miniaturas; al tocar se abre la foto grande)
@@ -2429,7 +2435,7 @@ function saveAppointment() {
     createdAt: original ? (original.createdAt||new Date().toISOString()) : new Date().toISOString()
   };
   if(original) {
-    ['inspirationImages','clientEmail','estimatedPrice','setId','setImageURL','setSection','setPrice','setTime'].forEach(k => { if(original[k] !== undefined) appt[k] = original[k]; });
+    ['inspirationImages','clientEmail','estimatedPrice','setId','setImageURL','setSection','setPrice','setTime','setIncludes'].forEach(k => { if(original[k] !== undefined) appt[k] = original[k]; });
     if(original.changeAgreed) ['changeAgreed','originalDate','originalTime','originalDuration','originalServices'].forEach(k => { if(original[k] !== undefined) appt[k] = original[k]; });
   }
 
@@ -2843,6 +2849,7 @@ function renderNovedades() {
       </div>
       <div style="padding:8px 8px 10px;">
         ${clName ? `<div style="font-size:0.72rem;color:var(--gold-dim);font-weight:600;margin-bottom:6px;">💖 ${clName}</div>` : ''}
+        ${incLabels(n.includes).length ? `<div style="font-size:0.7rem;color:var(--text-light);margin-bottom:6px;line-height:1.35;">${incLabels(n.includes).map(escH).join(' · ')}</div>` : ''}
         <div style="display:flex;gap:6px;">
           <button class="btn btn-outline btn-sm" style="flex:1;justify-content:center;padding:6px;" onclick="editNovedad('${id}')">Editar</button>
           <button class="btn btn-danger btn-sm" style="flex:1;justify-content:center;padding:6px;" onclick="deleteNovedad('${id}','${n.imagePath||''}')">Borrar</button>
@@ -2902,9 +2909,46 @@ function compressImage(file, maxSide, quality) {
   });
 }
 
+// ── Qué incluye cada set: referencias a servicios ('s:ID') y subservicios ('u:ID:nombre')
+let novInc = [];
+let novIncKeys = [];
+function incLabel(key) {
+  const k = String(key);
+  if(k.startsWith('s:')) { const sv = services[k.slice(2)]; return sv ? sv.name : null; }
+  if(k.startsWith('u:')) {
+    const r = k.slice(2), i = r.indexOf(':'); if(i < 0) return null;
+    const sv = services[r.slice(0,i)]; if(!sv) return null;
+    const ss = (sv.subservices||[]).find(x => x.name === r.slice(i+1));
+    return ss ? ss.name : null;
+  }
+  return null;
+}
+function incLabels(keys) { return (keys||[]).map(incLabel).filter(Boolean); }
+function renderNovInc() {
+  const box = document.getElementById('nov-inc-list');
+  if(!box) return;
+  novIncKeys = [];
+  const html = [];
+  Object.entries(services||{}).sort((a,b)=>(a[1].order||0)-(b[1].order||0)).forEach(([id,sv]) => {
+    const add = (key, label, extra) => {
+      novIncKeys.push(key);
+      const on = novInc.includes(key);
+      html.push('<button type="button" class="btn btn-sm '+(on?'btn-gold':'btn-outline')+'" style="padding:6px 10px;font-size:0.74rem;'+(extra||'')+'" onclick="toggleNovInc('+(novIncKeys.length-1)+')">'+(on?'✓ ':'')+escH(label)+'</button>');
+    };
+    add('s:'+id, sv.name);
+    (sv.subservices||[]).forEach(ss => add('u:'+id+':'+ss.name, '+ '+ss.name, 'font-size:0.7rem;'));
+  });
+  box.innerHTML = html.length ? html.join('') : '<span style="font-size:0.78rem;color:var(--text-light);">Aún no tienes servicios.</span>';
+}
+function toggleNovInc(i) {
+  const k = novIncKeys[i]; if(k === undefined) return;
+  novInc = novInc.includes(k) ? novInc.filter(x => x !== k) : novInc.concat(k);
+  renderNovInc();
+}
 function openNovedadModalNew() {
   document.getElementById('novedad-modal-title').textContent = 'Nueva foto';
   document.getElementById('novedad-edit-id').value = '';
+  novInc = []; renderNovInc();
   document.getElementById('nov-price').value = '';
   document.getElementById('nov-time').value = '';
   updateNovTimePreview();
@@ -2992,6 +3036,7 @@ async function saveNovedad() {
     const data = {
       section: novSection,
       imageURL, imagePath, price, time, clientId,
+      ...(novInc.length ? { includes: novInc.slice() } : {}),
       createdAt: editId && novedades[editId] ? (novedades[editId].createdAt || new Date().toISOString()) : new Date().toISOString(),
       updatedAt: new Date().toISOString()
     };
@@ -3012,6 +3057,7 @@ function editNovedad(id) {
   const n = novedades[id];
   document.getElementById('novedad-modal-title').textContent = 'Editar foto';
   document.getElementById('novedad-edit-id').value = id;
+  novInc = (n.includes||[]).slice(); renderNovInc();
   document.getElementById('nov-price').value = n.price || '';
   document.getElementById('nov-time').value = n.time || '';
   updateNovTimePreview();

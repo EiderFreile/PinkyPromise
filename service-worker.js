@@ -1,5 +1,5 @@
 // service-worker.js — Pinky Promise Nail Club
-const CACHE = 'pinkypromise-v13';
+const CACHE = 'pinkypromise-v14';
 const ASSETS = ['/PinkyPromise/', '/PinkyPromise/index.html', '/PinkyPromise/manifest.json'];
 
 self.addEventListener('install', e => {
