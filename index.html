@@ -336,7 +336,7 @@ input[type="time"].form-input {
             <div id="ag-days-config"></div>
             <div class="divider"></div>
             <div class="form-group" style="padding:0 8px;">
-              <label class="form-label">Tiempo entre citas (min)</label>
+              <label class="form-label">Tiempo de preparación y limpieza entre citas (min)</label>
               <select class="form-input" id="ag-gap" onchange="saveAvailability()">
                 <option value="0">Sin margen</option>
                 <option value="10">10 min</option>
@@ -345,16 +345,37 @@ input[type="time"].form-input {
                 <option value="30">30 min</option>
               </select>
             </div>
+            <div class="form-group" style="padding:0 8px;">
+              <label class="form-label">Mínimo para rellenar huecos (min)</label>
+              <select class="form-input" id="ag-fillmin" onchange="saveAvailability()">
+                <option value="30">30 min</option>
+                <option value="45">45 min</option>
+                <option value="60">60 min</option>
+                <option value="75">75 min</option>
+                <option value="90">90 min</option>
+              </select>
+              <div style="font-size:0.7rem;color:var(--text-light);margin-top:4px;">Un hueco más corto se considera poco aprovechable, salvo que tengas un servicio que quepa en él.</div>
+            </div>
+            <div class="form-group" style="padding:0 8px;">
+              <label class="form-label">Nivel de optimización de la agenda</label>
+              <select class="form-input" id="ag-optlevel" onchange="saveAvailability()">
+                <option value="flexible">Flexible: se recomiendan casi todas las horas</option>
+                <option value="medio">Medio: se evitan las horas que dejan huecos muertos</option>
+                <option value="estricto">Estricto: solo las que mejor encajan</option>
+              </select>
+              <div style="font-size:0.7rem;color:var(--text-light);margin-top:4px;">Las clientas ven primero las recomendadas y pueden abrir «Ver otros horarios».</div>
+            </div>
           </div>
         </div>
         <div class="card" style="margin:0;">
           <div class="card-header"><h3>Dias bloqueados</h3></div>
           <div class="card-body">
             <div style="margin-bottom:10px;">
-              <div class="form-group"><label class="form-label">Fecha</label><input class="form-input" type="date" id="ag-block-date"></div>
+              <div class="form-group"><label class="form-label">Desde</label><input class="form-input" type="date" id="ag-block-date"></div>
+              <div class="form-group"><label class="form-label">Hasta (opcional, para un periodo)</label><input class="form-input" type="date" id="ag-block-date-end"></div>
               <div class="form-group"><label class="form-label">Motivo (opcional)</label><input class="form-input" id="ag-block-reason" placeholder="Vacaciones, festivo..."></div>
             </div>
-            <button class="btn btn-gold btn-sm" onclick="addBlockedDay()">Bloquear dia</button>
+            <button class="btn btn-gold btn-sm" onclick="addBlockedDay()">Bloquear</button>
             <div id="ag-blocked-list" style="margin-top:10px;"></div>
           </div>
         </div>
@@ -2576,6 +2597,8 @@ function loadAvailabilityUI() {
   }
   renderDaysConfig();
   document.getElementById('ag-gap').value = String(availability.gap||15);
+  document.getElementById('ag-fillmin').value = String(availability.fillMin||60);
+  document.getElementById('ag-optlevel').value = availability.optLevel||'medio';
 }
 
 function renderDaysConfig() {
@@ -2597,6 +2620,16 @@ function renderDaysConfig() {
         <div>
           <label style="font-size:0.65rem;font-weight:700;color:var(--text-light);letter-spacing:1px;text-transform:uppercase;display:block;margin-bottom:4px;">Hora fin</label>
           <input class="form-input" type="time" value="${dayData.end}" onchange="updateDayTime(${d},'end',this.value)" style="width:100%;min-width:0;">
+        </div>
+        <div style="grid-column:1/-1;">
+          <label style="font-size:0.65rem;font-weight:700;color:var(--text-light);letter-spacing:1px;text-transform:uppercase;display:block;margin-bottom:6px;">Descansos</label>
+          ${Object.values(dayData.breaks||{}).map((br,i)=>`<div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;">
+            <input class="form-input" type="time" value="${br.start}" onchange="updateBreak(${d},${i},'start',this.value)" style="flex:1;min-width:0;">
+            <span style="color:var(--text-light);">–</span>
+            <input class="form-input" type="time" value="${br.end}" onchange="updateBreak(${d},${i},'end',this.value)" style="flex:1;min-width:0;">
+            <button class="btn btn-danger btn-sm btn-icon" onclick="removeBreak(${d},${i})">x</button>
+          </div>`).join('')}
+          <button class="btn btn-outline btn-sm" onclick="addBreak(${d})">+ Añadir descanso</button>
         </div>
       </div>` : ''}
     </div>`;
@@ -2623,8 +2656,15 @@ function updateDayTime(d, field, value) {
   saveAvailability();
 }
 
+function _breaks(d){ const day=availability.days[d]; day.breaks=Object.values(day.breaks||{}); return day.breaks; }
+function addBreak(d){ _breaks(d).push({start:'14:00',end:'15:00'}); saveAvailability(); }
+function updateBreak(d,i,field,val){ _breaks(d)[i][field]=val; saveAvailability(); }
+function removeBreak(d,i){ _breaks(d).splice(i,1); if(!availability.days[d].breaks.length) delete availability.days[d].breaks; saveAvailability(); }
+
 function saveAvailability() {
   availability.gap = parseInt(document.getElementById('ag-gap').value)||0;
+  availability.fillMin = parseInt(document.getElementById('ag-fillmin').value)||60;
+  availability.optLevel = document.getElementById('ag-optlevel').value||'medio';
   // Recalcular workdays desde days
   if(availability.days) {
     availability.workdays = Object.entries(availability.days)
@@ -2640,12 +2680,27 @@ function saveAvailability() {
 
 function addBlockedDay() {
   const date = document.getElementById('ag-block-date').value;
+  const endDate = document.getElementById('ag-block-date-end').value;
   const reason = document.getElementById('ag-block-reason').value.trim()||'Bloqueado';
-  if(!date) { showToast('Selecciona una fecha'); return; }
-  db.ref('blockedDays/'+date).set({date, reason}).then(() => {
+  if(!date) { showToast('Selecciona la fecha de inicio'); return; }
+  const fin = endDate || date;
+  if(fin < date) { showToast('La fecha final no puede ser anterior'); return; }
+  const dias = [];
+  for(let d = new Date(date+'T12:00:00'); d.toISOString().slice(0,10) <= fin && dias.length < 400; d.setDate(d.getDate()+1)) {
+    dias.push(d.toISOString().slice(0,10));
+  }
+  const upd = {};
+  const rangeId = dias.length > 1 ? 'r' + Date.now() : null;
+  dias.forEach(ds => {
+    const o = { date: ds, reason };
+    if(rangeId) { o.rangeId = rangeId; o.rangeStart = date; o.rangeEnd = fin; }
+    upd[ds] = o;
+  });
+  db.ref('blockedDays').update(upd).then(() => {
     document.getElementById('ag-block-date').value='';
+    document.getElementById('ag-block-date-end').value='';
     document.getElementById('ag-block-reason').value='';
-    showToast('Dia bloqueado');
+    showToast(dias.length > 1 ? 'Periodo bloqueado ('+dias.length+' días)' : 'Dia bloqueado');
   });
 }
 
@@ -2654,15 +2709,32 @@ function renderBlockedList() {
   if(!el) return;
   const list = Object.entries(blockedDays).sort((a,b)=>a[0].localeCompare(b[0]));
   if(!list.length) { el.innerHTML='<p style="font-size:0.8rem;color:var(--text-light);">Sin dias bloqueados</p>'; return; }
-  el.innerHTML = list.map(([date,b]) => `
-    <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--cream-dark);font-size:0.82rem;">
-      <div><b>${new Date(date+'T12:00:00').toLocaleDateString('es-ES',{weekday:'short',day:'numeric',month:'short'})}</b> — ${b.reason||''}</div>
-      <button class="btn btn-danger btn-sm btn-icon" onclick="removeBlockedDay('${date}')">x</button>
-    </div>`).join('');
+  const fmt = d => new Date(d+'T12:00:00').toLocaleDateString('es-ES',{weekday:'short',day:'numeric',month:'short'});
+  const vistos = new Set(); const filas = [];
+  list.forEach(([date,b]) => {
+    if(b.rangeId) {
+      if(vistos.has(b.rangeId)) return; vistos.add(b.rangeId);
+      filas.push(`<div style="display:flex;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--cream-dark);font-size:0.82rem;">
+        <div><b>Del ${fmt(b.rangeStart)} al ${fmt(b.rangeEnd)}</b> — ${b.reason||''}</div>
+        <button class="btn btn-danger btn-sm btn-icon" onclick="removeBlockedRange('${b.rangeId}')">x</button>
+      </div>`);
+    } else {
+      filas.push(`<div style="display:flex;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--cream-dark);font-size:0.82rem;">
+        <div><b>${fmt(date)}</b> — ${b.reason||''}</div>
+        <button class="btn btn-danger btn-sm btn-icon" onclick="removeBlockedDay('${date}')">x</button>
+      </div>`);
+    }
+  });
+  el.innerHTML = filas.join('');
 }
 
 function removeBlockedDay(date) {
   db.ref('blockedDays/'+date).remove().then(() => showToast('Dia desbloqueado'));
+}
+function removeBlockedRange(rangeId) {
+  const upd = {};
+  Object.entries(blockedDays).forEach(([d,b]) => { if(b.rangeId === rangeId) upd[d] = null; });
+  db.ref('blockedDays').update(upd).then(() => showToast('Periodo desbloqueado'));
 }
 
 // ── RESERVAS PENDIENTES ──
